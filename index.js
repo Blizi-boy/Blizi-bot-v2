@@ -1,45 +1,31 @@
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
 const { Boom } = require('@hapi/boom');
-const qrcode = require('qrcode-terminal');
-
 const OWNER = '2347041060325@s.whatsapp.net';
 const BOT_NAME = 'Blizi-bot';
-
 async function startBot() {
     const { state, saveCreds } = await useMultiFileAuthState('auth');
-    
-    const sock = makeWASocket({ auth: state });
-
+    const sock = makeWASocket({ auth: state, printQRInTerminal: false });
     sock.ev.on('creds.update', saveCreds);
-
-    sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
+    sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
         if (qr) {
-            qrcode.generate(qr, { small: true });
-            console.log('Scan the QR code above!');
+            const code = await sock.requestPairingCode('2347041060325');
+            console.log('Your pairing code:', code);
         }
         if (connection === 'close') {
             const shouldReconnect = new Boom(lastDisconnect?.error)?.output?.statusCode !== DisconnectReason.loggedOut;
             if (shouldReconnect) startBot();
         } else if (connection === 'open') {
-            console.log(BOT_NAME + ' connected! ');
+            console.log(BOT_NAME + ' connected!');
         }
     });
-
     sock.ev.on('messages.upsert', async ({ messages }) => {
         const msg = messages[0];
         if (!msg.message) return;
-        const text = msg.message.conversation || '';
+        const text = msg.message.conversation || msg.message.extendedTextMessage?.text || '';
         const from = msg.key.remoteJid;
-        const sender = msg.key.participant || msg.key.remoteJid;
-        const isOwner = sender.includes('2347041060325');
-
-        if (text === '.blizi') {
-            await sock.sendMessage(from, { text: 'Yes sir!' });
-        }
-        if (text === '.owner') {
-            await sock.sendMessage(from, { text: BOT_NAME + ' was created by the one and only Blizi-boy' });
-        }
+        if (msg.key.fromMe) return;
+        if (text === '.blizi') { await sock.sendMessage(from, { text: 'Yes sir!' }); }
+        if (text === '.owner') { await sock.sendMessage(from, { text: BOT_NAME + ' was created by the one and only Blizi-boy' }); }
     });
 }
-
 startBot();
